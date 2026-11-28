@@ -8,7 +8,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes, CallbackQuer
 from cleaning import get_or_create_current_cleaning, shift_cleaning, build_cleaning_message, build_cleaning_keyboard
 from config import ADMIN_IDS, TELEGRAM_BOT_TOKEN, GROUP_CHAT_ID, SHIFT_CLEANING
 from database import get_member, add_member, initialize_database, get_all_members, get_participants, add_participation, \
-    is_participating, get_open_cleaning, complete_cleaning, get_cleaning_statistics, revoke_cleaning_participation, \
+    is_participating, get_open_cleaning, complete_cleaning, get_cleaning_statistics, revoke_participation, \
     get_user_participations
 from reminder import cleaning_reminder
 
@@ -262,7 +262,7 @@ async def button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif query.data == "revoke_participation":
         member = get_member(user.id)
         cleaning = get_open_cleaning()
-        revoke_cleaning_participation(cleaning["id"],member["id"])
+        revoke_participation(cleaning["id"], member["id"])
         text = build_cleaning_message(cleaning)
         reply_markup = build_cleaning_keyboard(
             cleaning,

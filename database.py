@@ -228,7 +228,7 @@ def add_participation(cleaning_id: int, member_id: int):
             (cleaning_id, member_id),
         )
 
-def revoke_cleaning_participation(cleaning_id: int, member_id: int):
+def revoke_participation(cleaning_id: int, member_id: int):
     with get_connection() as connection:
         connection.execute(
             """
