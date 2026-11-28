@@ -5,12 +5,12 @@ from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes, CallbackQueryHandler, \
     ConversationHandler, MessageHandler, filters
 
-from cleaning import get_or_create_current_cleaning, shift_cleaning, build_cleaning_message, build_cleaning_keyboard
-from config import ADMIN_IDS, TELEGRAM_BOT_TOKEN, GROUP_CHAT_ID, SHIFT_CLEANING
+from services.cleaning import get_or_create_current_cleaning, shift_cleaning, build_cleaning_message, build_cleaning_keyboard
+from config import ADMIN_IDS, TELEGRAM_BOT_TOKEN, SHIFT_CLEANING
 from database import get_member, add_member, initialize_database, get_all_members, get_participants, add_participation, \
     is_participating, get_open_cleaning, complete_cleaning, get_cleaning_statistics, revoke_cleaning_participation, \
     get_user_participations
-from reminder import cleaning_reminder
+from services.reminder import cleaning_reminder
 
 
 def is_admin(user_id: int) -> bool:

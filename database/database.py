@@ -4,7 +4,7 @@ from pathlib import Path
 
 from config import CLEANING_INTERVAL_WEEKS
 
-DATABASE = Path("data/bot.sqlite")
+DATABASE = Path("../data/bot.sqlite")
 
 def get_connection():
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
