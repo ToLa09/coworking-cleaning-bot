@@ -1,10 +1,18 @@
 import os
+from dotenv import load_dotenv
 
-CLEANING_INTERVAL_WEEKS = os.environ["CLEANING_INTERVAL_WEEKS"]
+load_dotenv()
+
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+CLEANING_INTERVAL_WEEKS = int(
+    os.getenv("CLEANING_INTERVAL_WEEKS", "1")
+)
+
 ADMIN_IDS = {
     int(user_id)
-    for user_id in os.environ["ADMIN_IDS"].split(",")
+    for user_id in os.getenv("ADMIN_IDS", "").split(",")
+    if user_id
 }
-TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-GROUP_CHAT_ID = int(os.environ["GROUP_CHAT_ID"])
+
+GROUP_CHAT_ID = int(os.getenv("GROUP_CHAT_ID", "0"))
 SHIFT_CLEANING = 0
