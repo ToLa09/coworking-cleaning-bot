@@ -5,11 +5,10 @@ WORKDIR /app
 
 # Python-Abhängigkeiten installieren
 COPY requirements.txt .
-
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Bot-Code kopieren
-COPY *.py ./
+# Gesamtes Projekt kopieren
+COPY . .
 
 # Datenverzeichnis vorbereiten
 RUN mkdir -p /app/data
