@@ -1,106 +1,70 @@
-
 from unittest.mock import MagicMock, patch
 
 from services.member_service import (
-    get_or_create_member,
-    get_all_members,
-    get_all_members_for_cleaning_id,
+    get_or_create_member, get_all_members, get_all_members_for_cleaning_task_id,
 )
 
 
-def setup_service_mocks():
-    """Erstellt einen Mock für die Session und das Repository."""
-    mock_session = MagicMock()
-    mock_transaction = MagicMock()
-    mock_transaction.__enter__.return_value = mock_session
-    mock_transaction.__exit__.return_value = False
-
-    return mock_session, mock_transaction
+def transaction_mock():
+    transaction = MagicMock()
+    transaction.__enter__.return_value = MagicMock()
+    transaction.__exit__.return_value = False
+    return transaction
 
 
-def test_get_or_create_member_existing():
-    mock_session, mock_transaction = setup_service_mocks()
-    mock_user = MagicMock()
-    mock_user.id = 123
-    expected_member = MagicMock()
-
+def test_get_or_create_member_returns_existing():
+    transaction = transaction_mock()
+    user = MagicMock(id=123)
+    existing = MagicMock()
     with (
-        patch("services.member_service.SessionLocal") as mock_session_local,
-        patch("services.member_service.MemberRepository") as mock_repository,
+        patch("services.member_service.SessionLocal") as session_local,
+        patch("services.member_service.MemberRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_by_telegram_id.return_value = expected_member
-
-        result = get_or_create_member(mock_user)
-
-    assert result == expected_member
-    mock_repository.return_value.get_by_telegram_id.assert_called_once_with(123)
-    mock_repository.return_value.add.assert_not_called()
+        session_local.begin.return_value = transaction
+        repo = repo_cls.return_value
+        repo.get_by_telegram_id.return_value = existing
+        assert get_or_create_member(user) == existing
+        repo.add.assert_not_called()
 
 
-def test_get_or_create_member_new():
-    mock_session, mock_transaction = setup_service_mocks()
-    mock_user = MagicMock()
-    mock_user.id = 123
-    mock_user.first_name = "Max"
-    mock_user.last_name = "Mustermann"
-    mock_user.username = "max"
-
-    expected_member = MagicMock()
-
+def test_get_or_create_member_creates_new():
+    transaction = transaction_mock()
+    user = MagicMock(id=123, first_name="Max", last_name="Mustermann", username="max")
+    created = MagicMock()
     with (
-        patch("services.member_service.SessionLocal") as mock_session_local,
-        patch("services.member_service.MemberRepository") as mock_repository,
+        patch("services.member_service.SessionLocal") as session_local,
+        patch("services.member_service.MemberRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_by_telegram_id.return_value = None
-        mock_repository.return_value.add.return_value = expected_member
-
-        result = get_or_create_member(mock_user)
-
-    mock_repository.return_value.add.assert_called_once_with(
-        telegram_id=123,
-        first_name="Max",
-        last_name="Mustermann",
-        username="max",
-    )
-    assert result == expected_member
+        session_local.begin.return_value = transaction
+        repo = repo_cls.return_value
+        repo.get_by_telegram_id.return_value = None
+        repo.add.return_value = created
+        assert get_or_create_member(user) == created
+        repo.add.assert_called_once_with(
+            telegram_id=123, first_name="Max", last_name="Mustermann", username="max"
+        )
 
 
 def test_get_all_members():
-    _, mock_transaction = setup_service_mocks()
-    expected_members = [MagicMock(), MagicMock()]
-
+    transaction = transaction_mock()
+    expected = [MagicMock(), MagicMock()]
     with (
-        patch("services.member_service.SessionLocal") as mock_session_local,
-        patch("services.member_service.MemberRepository") as mock_repository,
+        patch("services.member_service.SessionLocal") as session_local,
+        patch("services.member_service.MemberRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_all.return_value = expected_members
-
-        result = get_all_members()
-
-    assert result == expected_members
-    mock_repository.return_value.get_all.assert_called_once_with()
+        session_local.begin.return_value = transaction
+        repo_cls.return_value.get_all.return_value = expected
+        assert get_all_members() == expected
 
 
-def test_get_all_members_for_cleaning():
-    _, mock_transaction = setup_service_mocks()
-    cleaning_id = 42
-    expected_members = [MagicMock(), MagicMock()]
-
+def test_get_all_members_for_cleaning_id():
+    transaction = transaction_mock()
+    expected = [MagicMock()]
     with (
-        patch("services.member_service.SessionLocal") as mock_session_local,
-        patch("services.member_service.MemberRepository") as mock_repository,
+        patch("services.member_service.SessionLocal") as session_local,
+        patch("services.member_service.MemberRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_all_for_cleaning_id.return_value = expected_members
-
-        # Aktuelle Service-Signatur nimmt ein Cleaning-Objekt entgegen.
-        cleaning = MagicMock()
-        cleaning.id = cleaning_id
-
-        result = get_all_members_for_cleaning_id(cleaning)
-
-    assert result == expected_members
-    mock_repository.return_value.get_all_for_cleaning_id.assert_called_once_with(cleaning)
+        session_local.begin.return_value = transaction
+        repo_cls.return_value.get_all_for_cleaning_id.return_value = expected
+        assert get_all_members_for_cleaning_task_id(42) == expected
+        repo_cls.return_value.get_all_for_cleaning_id.assert_called_once_with(42)

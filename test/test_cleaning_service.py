@@ -1,9 +1,5 @@
-
-from datetime import date, timedelta
-from json.decoder import NaN
+from datetime import date
 from unittest.mock import MagicMock, patch
-
-from telegram import InlineKeyboardMarkup
 
 from database.models import CleaningStatus
 from services.cleaning_service import (
@@ -12,279 +8,175 @@ from services.cleaning_service import (
     get_all_cleanings,
     get_cleaning_by_id,
     shift_open_cleaning_for_weeks,
-    build_cleaning_message,
-    build_cleaning_keyboard,
+    build_cleaning_overview,
 )
 
 
-def setup_service_mocks():
-    mock_session = MagicMock()
-    mock_transaction = MagicMock()
-    mock_transaction.__enter__.return_value = mock_session
-    mock_transaction.__exit__.return_value = False
-
-    return mock_session, mock_transaction
+def transaction_mock():
+    transaction = MagicMock()
+    transaction.__enter__.return_value = MagicMock()
+    transaction.__exit__.return_value = False
+    return transaction
 
 
-def test_complete_and_restart_cleaning():
-    _, mock_transaction = setup_service_mocks()
-
-    cleaning = MagicMock()
-    cleaning.id = 1
-
-    managed_cleaning = MagicMock()
-    managed_cleaning.id = 1
-    managed_cleaning.status = CleaningStatus.OPEN
-    managed_cleaning.start_date = date(2026, 12, 7)
-    managed_cleaning.end_date = date(2026, 12, 13)
-
-    new_cleaning = MagicMock()
-    new_cleaning.id = 2
-
+def test_complete_and_restart_cleaning_creates_next_round():
+    transaction = transaction_mock()
+    cleaning = MagicMock(
+        id=1, status=CleaningStatus.OPEN,
+        start_date=date(2026, 12, 7), end_date=date(2026, 12, 13),
+    )
+    new_cleaning = MagicMock(id=2)
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
         patch("services.cleaning_service.CLEANING_INTERVAL_WEEKS", 1),
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        repo = mock_repository.return_value
-        repo.get_by_id.return_value = managed_cleaning
+        session_local.begin.return_value = transaction
+        repo = repo_cls.return_value
+        repo.get_by_id.return_value = cleaning
+        repo.complete.return_value = True
         repo.create.return_value = new_cleaning
-
-        result = complete_and_restart_cleaning(cleaning.id)
-
-    assert result == 2
-    repo.get_by_id.assert_called_once_with(1)
-    repo.complete.assert_called_once_with(managed_cleaning.id)
+        assert complete_and_restart_cleaning(1) == 2
+    repo.complete.assert_called_once_with(1)
     repo.create.assert_called_once_with(
-        start_date=date(2026, 12, 14),
-        end_date=date(2026, 12, 20),
+        start_date=date(2026, 12, 14), end_date=date(2026, 12, 20)
     )
 
-def test_complete_and_restart_cleaning_already_completed():
-    _, mock_transaction = setup_service_mocks()
 
-    cleaning = MagicMock()
-    cleaning.id = 1
+def test_complete_and_restart_cleaning_returns_none_if_missing_or_not_open():
+    for cleaning in (None, MagicMock(status=CleaningStatus.COMPLETED)):
+        transaction = transaction_mock()
+        with (
+            patch("services.cleaning_service.SessionLocal") as session_local,
+            patch("services.cleaning_service.CleaningRepository") as repo_cls,
+        ):
+            session_local.begin.return_value = transaction
+            repo = repo_cls.return_value
+            repo.get_by_id.return_value = cleaning
+            assert complete_and_restart_cleaning(1) is None
+            repo.complete.assert_not_called()
+            repo.create.assert_not_called()
 
-    managed_cleaning = MagicMock()
-    managed_cleaning.status = CleaningStatus.COMPLETED
 
+def test_complete_and_restart_cleaning_stops_if_repository_refuses_completion():
+    transaction = transaction_mock()
+    cleaning = MagicMock(
+        status=CleaningStatus.OPEN,
+        start_date=date(2026, 12, 7), end_date=date(2026, 12, 13),
+    )
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        repo = mock_repository.return_value
-        repo.get_by_id.return_value = managed_cleaning
-
-        result = complete_and_restart_cleaning(cleaning.id)
-
-    assert result is None
-    repo.complete.assert_not_called()
-    repo.create.assert_not_called()
+        session_local.begin.return_value = transaction
+        repo = repo_cls.return_value
+        repo.get_by_id.return_value = cleaning
+        repo.complete.return_value = False
+        assert complete_and_restart_cleaning(1) is None
+        repo.create.assert_not_called()
 
 
-def test_complete_and_restart_cleaning_not_found():
-    _, mock_transaction = setup_service_mocks()
-
-    cleaning = MagicMock()
-    cleaning.id = 1
-
+def test_get_or_create_current_cleaning_returns_existing():
+    transaction = transaction_mock()
+    existing = MagicMock()
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
+        patch("services.cleaning_service.get_current_week") as current_week,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_by_id.return_value = None
+        session_local.begin.return_value = transaction
+        repo_cls.return_value.get_open.return_value = existing
+        assert get_or_create_current_cleaning() == existing
+        repo_cls.return_value.create.assert_not_called()
+        current_week.assert_not_called()
 
-        result = complete_and_restart_cleaning(cleaning.id)
 
-    assert result is None
-
-
-def test_get_or_create_current_cleaning_existing():
-    _, mock_transaction = setup_service_mocks()
-    expected_cleaning = MagicMock()
-
+def test_get_or_create_current_cleaning_creates_current_week():
+    transaction = transaction_mock()
+    start, end = date(2026, 12, 14), date(2026, 12, 20)
+    created = MagicMock()
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
-        patch("services.cleaning_service.get_current_week") as mock_week,
-    ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_open.return_value = expected_cleaning
-
-        result = get_or_create_current_cleaning()
-
-    assert result == expected_cleaning
-    mock_repository.return_value.create.assert_not_called()
-    mock_week.assert_not_called()
-
-
-def test_get_or_create_current_cleaning_new():
-    _, mock_transaction = setup_service_mocks()
-    expected_cleaning = MagicMock()
-    start = date(2026, 12, 14)
-    end = date(2026, 12, 20)
-
-    with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
         patch("services.cleaning_service.get_current_week", return_value=(start, end)),
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        repo = mock_repository.return_value
+        session_local.begin.return_value = transaction
+        repo = repo_cls.return_value
         repo.get_open.return_value = None
-        repo.create.return_value = expected_cleaning
-
-        result = get_or_create_current_cleaning()
-
-    assert result == expected_cleaning
-    repo.create.assert_called_once_with(start, end)
+        repo.create.return_value = created
+        assert get_or_create_current_cleaning() == created
+        repo.create.assert_called_once_with(start, end)
 
 
 def test_get_all_cleanings():
-    _, mock_transaction = setup_service_mocks()
-    expected_cleanings = [MagicMock(), MagicMock()]
-
+    transaction = transaction_mock()
+    expected = [MagicMock(), MagicMock()]
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_all.return_value = expected_cleanings
-
-        result = get_all_cleanings()
-
-    assert result == expected_cleanings
+        session_local.begin.return_value = transaction
+        repo_cls.return_value.get_all.return_value = expected
+        assert get_all_cleanings() == expected
 
 
 def test_get_cleaning_by_id():
-    _, mock_transaction = setup_service_mocks()
-    expected_cleaning = MagicMock()
-
+    transaction = transaction_mock()
+    expected = MagicMock()
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_by_id.return_value = expected_cleaning
-
-        result = get_cleaning_by_id(42)
-
-    assert result == expected_cleaning
-    mock_repository.return_value.get_by_id.assert_called_once_with(42)
+        session_local.begin.return_value = transaction
+        repo_cls.return_value.get_by_id.return_value = expected
+        assert get_cleaning_by_id(42) == expected
+        repo_cls.return_value.get_by_id.assert_called_once_with(42)
 
 
-def test_shift_open_cleaning_for_weeks():
-    _, mock_transaction = setup_service_mocks()
-
-    cleaning = MagicMock()
-    cleaning.start_date = date(2026, 12, 7)
-    cleaning.end_date = date(2026, 12, 13)
-
-    with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
-    ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_open.return_value = cleaning
-
-        shift_open_cleaning_for_weeks(2)
-
-    mock_repository.return_value.update_dates.assert_called_once_with(
-        cleaning,
-        date(2026, 12, 21),
-        date(2026, 12, 27),
+def test_shift_open_cleaning_for_weeks_updates_dates():
+    transaction = transaction_mock()
+    cleaning = MagicMock(
+        id=17, start_date=date(2026, 12, 7), end_date=date(2026, 12, 13)
     )
-
-
-def test_shift_open_cleaning_for_weeks_no_open_cleaning():
-    _, mock_transaction = setup_service_mocks()
-
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.CleaningRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.get_open.return_value = None
-
-        result = shift_open_cleaning_for_weeks(2)
-
-    assert result is None
-    mock_repository.return_value.update_dates.assert_not_called()
-
-
-def test_build_cleaning_message_current():
-    cleaning = MagicMock()
-    cleaning.start_date = date.today()
-    cleaning.end_date = date.today() + timedelta(days=6)
-
-    member1 = MagicMock()
-    member1.first_name = "Max"
-    member2 = MagicMock()
-    member2.first_name = "Lisa"
-
-    result = build_cleaning_message(cleaning.start_date, cleaning.end_date, [member1.first_name, member2.first_name])
-
-    assert "Aktuelle Reinigung" in result
-    assert "Max" in result
-    assert "Lisa" in result
-    assert "Teilnehmer" in result
+        session_local.begin.return_value = transaction
+        repo_cls.return_value.get_open.return_value = cleaning
+        shift_open_cleaning_for_weeks(2)
+        repo_cls.return_value.update_dates.assert_called_once_with(
+            17, date(2026, 12, 21), date(2026, 12, 27)
+        )
 
 
-def test_build_cleaning_message_upcoming():
-    cleaning = MagicMock()
-    cleaning.start_date = date.today() + timedelta(days=7)
-    cleaning.end_date = date.today() + timedelta(days=13)
-
-    result = build_cleaning_message(cleaning.start_date, cleaning.end_date, [])
-
-    assert "Nächste Reinigung" in result
-    assert "Noch niemand." in result
-
-
-def test_build_cleaning_keyboard_participating():
-    _, mock_transaction = setup_service_mocks()
-
-    cleaning = MagicMock()
-    cleaning.id = 1
-    member = MagicMock()
-    member.id = 123
-
+def test_shift_open_cleaning_for_weeks_does_nothing_without_open_cleaning():
+    transaction = transaction_mock()
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.ParticipationRepository") as mock_repository,
+        patch("services.cleaning_service.SessionLocal") as session_local,
+        patch("services.cleaning_service.CleaningRepository") as repo_cls,
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.is_participating.return_value = True
-
-        result = build_cleaning_keyboard(cleaning.id, member.id)
-
-    assert isinstance(result, InlineKeyboardMarkup)
-    assert len(result.inline_keyboard) == 2
-    assert result.inline_keyboard[0][0].callback_data == "complete_cleaning"
-    assert result.inline_keyboard[1][0].callback_data == "revoke_participation"
+        session_local.begin.return_value = transaction
+        repo_cls.return_value.get_open.return_value = None
+        shift_open_cleaning_for_weeks(-1)
+        repo_cls.return_value.update_dates.assert_not_called()
 
 
-def test_build_cleaning_keyboard_not_participating():
-    _, mock_transaction = setup_service_mocks()
-
-    cleaning = MagicMock()
-    cleaning.id = 1
-    member = MagicMock()
-    member.id = 123
-
+def test_build_cleaning_overview_shows_tasks_and_task_specific_buttons():
+    cleaning = MagicMock(id=5, start_date=date(2026, 12, 14), end_date=date(2026, 12, 20))
+    task_open = MagicMock(id=11, name="Küche", completed_at=None)
+    task_done = MagicMock(id=12, name="Boden", completed_at=date(2026, 12, 15))
+    participant = MagicMock(first_name="Max")
     with (
-        patch("services.cleaning_service.SessionLocal") as mock_session_local,
-        patch("services.cleaning_service.ParticipationRepository") as mock_repository,
+        patch("services.cleaning_service.get_tasks_for_cleaning", return_value=[task_open, task_done]),
+        patch("services.cleaning_service.get_task_participants", side_effect=[[participant], []]),
+        patch("services.cleaning_service.is_participating_in_task", return_value=True),
     ):
-        mock_session_local.begin.return_value = mock_transaction
-        mock_repository.return_value.is_participating.return_value = False
-
-        result = build_cleaning_keyboard(cleaning.id, member.id)
-
-    assert isinstance(result, InlineKeyboardMarkup)
-    assert len(result.inline_keyboard) == 1
-    assert result.inline_keyboard[0][0].callback_data == "take_cleaning"
+        text, markup = build_cleaning_overview(cleaning, 99)
+    assert "Küche" in text and "Boden" in text
+    assert "Max" in text
+    assert "Erledigt" in text and "Offen" in text
+    assert markup.inline_keyboard[0][0].callback_data == "task:leave:11"
+    assert markup.inline_keyboard[0][1].callback_data == "task:complete:11"
+    # Abgeschlossene Aufgaben bekommen keine Aktionsbuttons.
+    assert len(markup.inline_keyboard) == 1

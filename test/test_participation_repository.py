@@ -1,198 +1,79 @@
-
-import pytest
-
 from datetime import date
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
-
-from database.models import Base, Member, Cleaning, Participation
+from database.models import Member, Cleaning, CleaningTask, Participation
 from database.repositories.participations import ParticipationRepository
 
 
-@pytest.fixture
-def session():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-
-    Base.metadata.create_all(engine)
-
-    Session = sessionmaker(bind=engine)
-    with Session() as session:
-        yield session
-
-    Base.metadata.drop_all(engine)
-    engine.dispose()
-
-
-@pytest.fixture
-def repository(session):
-    return ParticipationRepository(session)
-
-
-@pytest.fixture
-def test_data(session):
-    member1 = Member(telegram_id=123, first_name="Max")
-    member2 = Member(telegram_id=456, first_name="Lisa")
-
-    cleaning1 = Cleaning(
-        start_date=date(2026, 12, 1),
-        end_date=date(2026, 12, 7),
-    )
-    cleaning2 = Cleaning(
-        start_date=date(2026, 12, 8),
-        end_date=date(2026, 12, 14),
-    )
-
-    session.add_all([member1, member2, cleaning1, cleaning2])
+def setup_data(session):
+    member1 = Member(telegram_id=1, first_name="Max")
+    member2 = Member(telegram_id=2, first_name="Lisa")
+    cleaning = Cleaning(start_date=date(2026, 12, 1), end_date=date(2026, 12, 7))
+    session.add_all([member1, member2, cleaning])
     session.flush()
-
-    return member1, member2, cleaning1, cleaning2
-
-
-def test_add(repository, session, test_data):
-    member1, _, cleaning1, _ = test_data
-
-    repository.add(cleaning1.id, member1.id)
+    task1 = CleaningTask(cleaning_id=cleaning.id, name="Küche")
+    task2 = CleaningTask(cleaning_id=cleaning.id, name="Boden")
+    session.add_all([task1, task2])
     session.flush()
-
-    result = session.query(Participation).all()
-
-    assert len(result) == 1
-    assert result[0].cleaning_id == cleaning1.id
-    assert result[0].member_id == member1.id
+    return member1, member2, cleaning, task1, task2
 
 
-def test_add_duplicate(repository, session, test_data):
-    member1, _, cleaning1, _ = test_data
-
-    repository.add(cleaning1.id, member1.id)
-    repository.add(cleaning1.id, member1.id)
-    session.flush()
-
-    result = session.query(Participation).all()
-
-    assert len(result) == 1
+def test_add_and_is_participating(session):
+    member, _, _, task, _ = setup_data(session)
+    repo = ParticipationRepository(session)
+    repo.add(task.id, member.id)
+    assert repo.is_participating(task.id, member.id) is True
+    assert len(session.query(Participation).all()) == 1
 
 
-def test_remove(repository, session, test_data):
-    member1, _, cleaning1, _ = test_data
-
-    participation = Participation(
-        cleaning_id=cleaning1.id,
-        member_id=member1.id,
-    )
-    session.add(participation)
-    session.flush()
-
-    repository.remove(cleaning1.id, member1.id)
-    session.flush()
-
-    result = session.query(Participation).all()
-
-    assert result == []
+def test_add_duplicate_is_idempotent(session):
+    member, _, _, task, _ = setup_data(session)
+    repo = ParticipationRepository(session)
+    repo.add(task.id, member.id)
+    repo.add(task.id, member.id)
+    assert len(session.query(Participation).all()) == 1
 
 
-def test_remove_non_existing(repository, session, test_data):
-    member1, _, cleaning1, _ = test_data
-
-    # Darf keinen Fehler auslösen, wenn die Teilnahme nicht existiert.
-    repository.remove(cleaning1.id, member1.id)
-
-
-def test_is_participating_true(repository, session, test_data):
-    member1, _, cleaning1, _ = test_data
-
-    session.add(
-        Participation(
-            cleaning_id=cleaning1.id,
-            member_id=member1.id,
-        )
-    )
-    session.flush()
-
-    assert repository.is_participating(cleaning1.id, member1.id) is True
+def test_remove(session):
+    member, _, _, task, _ = setup_data(session)
+    repo = ParticipationRepository(session)
+    repo.add(task.id, member.id)
+    repo.remove(task.id, member.id)
+    assert repo.is_participating(task.id, member.id) is False
 
 
-def test_is_participating_false(repository, test_data):
-    member1, _, cleaning1, _ = test_data
+def test_remove_missing_is_noop(session):
+    member, _, _, task, _ = setup_data(session)
+    ParticipationRepository(session).remove(task.id, member.id)
 
-    assert repository.is_participating(cleaning1.id, member1.id) is False
+
+def test_is_participating_false(session):
+    member, _, _, task, _ = setup_data(session)
+    assert ParticipationRepository(session).is_participating(task.id, member.id) is False
 
 
-def test_get_by_cleaning(repository, session, test_data):
-    member1, member2, cleaning1, cleaning2 = test_data
+def test_get_members_by_cleaning_task_sorted_by_first_name(session):
+    member1, member2, _, task, _ = setup_data(session)
+    repo = ParticipationRepository(session)
+    repo.add(task.id, member1.id)
+    repo.add(task.id, member2.id)
+    assert repo.get_members_by_cleaning_task(task.id) == [member2, member1]
 
-    session.add_all([
-        Participation(cleaning_id=cleaning1.id, member_id=member1.id),
-        Participation(cleaning_id=cleaning1.id, member_id=member2.id),
-        Participation(cleaning_id=cleaning2.id, member_id=member1.id),
-    ])
-    session.flush()
 
-    result = repository.get_by_cleaning_task(cleaning1.id)
+def test_get_members_by_cleaning_task_empty(session):
+    _, _, _, task, _ = setup_data(session)
+    assert ParticipationRepository(session).get_members_by_cleaning_task(task.id) == []
 
+
+def test_get_participations_by_member_id(session):
+    member, _, _, task1, task2 = setup_data(session)
+    repo = ParticipationRepository(session)
+    repo.add(task1.id, member.id)
+    repo.add(task2.id, member.id)
+    result = repo.get_participations_by_member_id(member.id)
     assert len(result) == 2
-    assert all(p.cleaning_id == cleaning1.id for p in result)
-    assert {p.member_id for p in result} == {member1.id, member2.id}
+    assert {item.cleaning_task_id for item in result} == {task1.id, task2.id}
 
 
-def test_get_by_cleaning_empty(repository, test_data):
-    _, _, cleaning1, _ = test_data
-
-    result = repository.get_by_cleaning_task(cleaning1.id)
-
-    assert result == []
-
-
-def test_get_members_by_cleaning(repository, session, test_data):
-    member1, member2, cleaning1, cleaning2 = test_data
-
-    session.add_all([
-        Participation(cleaning_id=cleaning1.id, member_id=member1.id),
-        Participation(cleaning_id=cleaning1.id, member_id=member2.id),
-        Participation(cleaning_id=cleaning2.id, member_id=member1.id),
-    ])
-    session.flush()
-
-    result = repository.get_members_by_cleaning(cleaning1.id)
-
-    assert len(result) == 2
-    assert set(result) == {member1, member2}
-
-
-def test_get_members_by_cleaning_empty(repository, test_data):
-    _, _, cleaning1, _ = test_data
-
-    result = repository.get_members_by_cleaning(cleaning1.id)
-
-    assert result == []
-
-
-def test_get_cleanings_by_member_id(repository, session, test_data):
-    member1, member2, cleaning1, cleaning2 = test_data
-
-    session.add_all([
-        Participation(cleaning_id=cleaning1.id, member_id=member1.id),
-        Participation(cleaning_id=cleaning2.id, member_id=member1.id),
-        Participation(cleaning_id=cleaning1.id, member_id=member2.id),
-    ])
-    session.flush()
-
-    result = repository.get_participations_by_member_id(member1.id)
-
-    assert len(result) == 2
-    assert all(p.member_id == member1.id for p in result)
-    assert {p.cleaning_id for p in result} == {cleaning1.id, cleaning2.id}
-
-
-def test_get_cleanings_by_member_id_empty(repository, test_data):
-    member1, _, _, _ = test_data
-
-    result = repository.get_participations_by_member_id(member1.id)
-
-    assert result == []
+def test_get_participations_by_member_id_empty(session):
+    member, _, _, _, _ = setup_data(session)
+    assert ParticipationRepository(session).get_participations_by_member_id(member.id) == []
