@@ -10,7 +10,9 @@ from database import initialize_database
 from database.models import CleaningStatus
 from services.cleaning_service import shift_open_cleaning_for_weeks, get_or_create_current_cleaning, \
     build_cleaning_message, build_cleaning_keyboard, get_all_cleanings, complete_and_restart_cleaning, \
-    get_cleaning_by_id
+    get_cleaning_by_id, build_cleaning_overview
+from services.cleaning_task_service import ensure_tasks_for_cleaning, complete_task, revoke_task_participation, \
+    add_task_participation, get_tasks_for_cleaning
 from services.member_service import get_or_create_member, get_all_members, get_all_members_for_cleaning_id
 from services.participation_service import get_participations_for_member, add_participation, is_participating_member, \
     revoke_participation
@@ -27,13 +29,18 @@ async def clean(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     cleaning = get_or_create_current_cleaning()
 
-    text = build_cleaning_message(cleaning)
-    reply = build_cleaning_keyboard(cleaning.id, member.id)
+    ensure_tasks_for_cleaning(cleaning.id)
+
+    text, reply_markup = build_cleaning_overview(
+        cleaning,
+        member.id,
+    )
 
     await update.message.reply_text(
         text,
-        reply_markup=reply,
+        reply_markup=reply_markup,
     )
+
 
 
 async def shift_cleaning_question(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -184,61 +191,88 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(text)
 
 
-async def any_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+async def any_button_pressed(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     query = update.callback_query
     await query.answer()
-    user = query.from_user
 
-    if query.data == "take_cleaning":
-        member = get_or_create_member(user)
-        cleaning = get_or_create_current_cleaning()
-        add_participation(cleaning, member)
-        current_participants = get_all_members_for_cleaning_id(cleaning)
-        text = build_cleaning_message(cleaning, current_participants)
-        reply_markup = build_cleaning_keyboard(cleaning.id, member.id)
-        await query.edit_message_text(text, reply_markup=reply_markup)
+    member = get_or_create_member(query.from_user)
+    cleaning = get_or_create_current_cleaning()
 
-    elif query.data == "complete_cleaning":
-        member = get_or_create_member(user)
-        cleaning = get_or_create_current_cleaning()
+    ensure_tasks_for_cleaning(cleaning.id)
 
-        if not cleaning:
-            await context.bot.send_message(chat_id=str(member.telegram_id),
-                                           text="Es gibt aktuell keine offene Reinigung.")
-            return
-        if not is_participating_member(member, cleaning):
-            await context.bot.send_message(chat_id=str(member.telegram_id),
-                                           text="⛔ Du bist für diese Reinigung nicht registriert.")
-            return
-        if cleaning.start_date > date.today():
-            await context.bot.send_message(chat_id=str(member.telegram_id),
-                                           text="Die Reinigung kann nicht abgeschlossen werden weil sie in der Zukunft liegt.")
-            return
-        new_cleaning_id = complete_and_restart_cleaning(cleaning.id)
-        if new_cleaning_id is None:
-            await context.bot.send_message(chat_id=str(member.telegram_id),
-                                           text="Die Reinigung konnte nicht abgeschlossen werden.")
-            return
-        current_participants = get_all_members_for_cleaning_id(cleaning)
-        text = (
-            "✅ Reinigung abgeschlossen!\n\n"
-            "Teilnehmer:\n"
+    try:
+        _, action, task_id_str = query.data.split(":")
+        task_id = int(task_id_str)
+    except (ValueError, AttributeError):
+        return
+
+    tasks = get_tasks_for_cleaning(cleaning.id)
+    task = next(
+        (task for task in tasks if task.id == task_id),
+        None,
+    )
+
+    if task is None:
+        await query.answer(
+            "Diese Aufgabe gehört nicht zur aktuellen Reinigung.",
+            show_alert=True,
         )
-        for participant in current_participants:
-            text += f"• {participant.first_name}\n"
-        text += "\n🧹 Die nächste Reinigung wurde automatisch erstellt."
-        await query.edit_message_text(text)
+        return
 
-    elif query.data == "revoke_participation":
-        member = get_or_create_member(user)
-        cleaning = get_or_create_current_cleaning()
+    if task.completed_at is not None:
+        await query.answer(
+            "Diese Aufgabe wurde bereits erledigt.",
+            show_alert=True,
+        )
+        return
 
-        revoke_participation(cleaning, member)
+    if action == "join":
+        add_task_participation(task_id, member.id)
 
-        current_participants = get_all_members_for_cleaning_id(cleaning)
-        text = build_cleaning_message(cleaning, current_participants)
-        reply_markup = build_cleaning_keyboard(cleaning.id, member.id)
-        await query.edit_message_text(text,reply_markup=reply_markup)
+    elif action == "leave":
+        revoke_task_participation(task_id, member.id)
+
+    elif action == "complete":
+        if cleaning.start_date > date.today():
+            await query.answer(
+                "Die Reinigung liegt noch in der Zukunft.",
+                show_alert=True,
+            )
+            return
+
+        success, cleaning_completed = complete_task(task_id)
+
+        if not success:
+            await query.answer(
+                "Die Aufgabe konnte nicht abgeschlossen werden.",
+                show_alert=True,
+            )
+            return
+
+        if cleaning_completed:
+            await query.edit_message_text(
+                "🎉 Alle Aufgaben wurden erledigt!\n\n"
+                "Die Reinigung ist abgeschlossen.\n"
+                "🧹 Die nächste Reinigung wurde automatisch erstellt."
+            )
+            return
+
+    else:
+        return
+
+    text, reply_markup = build_cleaning_overview(
+        cleaning,
+        member.id,
+    )
+
+    await query.edit_message_text(
+        text,
+        reply_markup=reply_markup,
+    )
 
 
 def main():

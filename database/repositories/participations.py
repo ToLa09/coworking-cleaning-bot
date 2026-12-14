@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from database.models import Participation, Member, Cleaning
+from database.models import Participation, Member, Cleaning, CleaningTask
 
 
 class ParticipationRepository:
@@ -10,45 +10,45 @@ class ParticipationRepository:
     def __init__(self, session: Session):
         self.session = session
 
-    def add(self, cleaning_id: int, member_id: int) -> None:
-        statement = (
-            sqlite_insert(Participation)
-            .values(
-                cleaning_id=cleaning_id,
-                member_id=member_id,
-            )
-            .on_conflict_do_nothing(
-                index_elements=["cleaning_id", "member_id"]
-            )
+    def add(self, task_id: int, member_id: int) -> None:
+        if self.is_participating(task_id, member_id):
+            return
+
+        participation = Participation(
+            cleaning_task_id=task_id,
+            member_id=member_id,
         )
+        self.session.add(participation)
+        self.session.flush()
 
-        self.session.execute(statement)
-
-    def remove(self, cleaning_id: int, member_id: int) -> None:
+    def remove(self, task_id: int, member_id: int) -> None:
         participation = self.session.scalar(
             select(Participation).where(
-                Participation.cleaning_id == cleaning_id,
+                Participation.cleaning_task_id == task_id,
                 Participation.member_id == member_id,
             )
         )
 
-        if participation is not None:
+        if participation:
             self.session.delete(participation)
+            self.session.flush()
 
-    def is_participating(self, cleaning_id: int, member_id: int) -> bool:
-        statement = select(Participation.id).where(
-            Participation.cleaning_id == cleaning_id,
-            Participation.member_id == member_id,
+    def is_participating(self, task_id: int, member_id: int) -> bool:
+        participation = self.session.scalar(
+            select(Participation).where(
+                Participation.cleaning_task_id == task_id,
+                Participation.member_id == member_id,
+            )
         )
+        return participation is not None
 
-        return self.session.scalar(statement) is not None
-
-    def get_by_cleaning(self, cleaning_id: int) -> list[Participation]:
+    def get_members_by_cleaning_task(self, task_id: int) -> list[Member]:
         return list(
             self.session.scalars(
-                select(Participation)
-                .where(Participation.cleaning_id == cleaning_id)
-                .order_by(Participation.created_at)
+                select(Member)
+                .join(Participation)
+                .where(Participation.cleaning_task_id == task_id)
+                .order_by(Member.first_name)
             ).all()
         )
 
@@ -65,8 +65,18 @@ class ParticipationRepository:
     def get_participations_by_member_id(self, member_id: int, ):
         statement = (
             select(Participation)
-            .join(Cleaning, Participation.cleaning_id == Cleaning.id)
+            .join(CleaningTask, Participation.cleaning_task_id == CleaningTask.id)
             .where(Participation.member_id == member_id)
             .order_by(Participation.created_at.desc())
         )
         return list(self.session.scalars(statement).all())
+
+    def get_by_cleaning_task(self, cleaning_task_id: int) -> list[Participation]:
+        return list(
+            self.session.scalars(
+                select(Participation)
+                .where(Participation.cleaning_task_id == cleaning_task_id)
+                .order_by(Participation.created_at)
+            ).all()
+        )
+

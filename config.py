@@ -16,3 +16,10 @@ ADMIN_IDS = {
 
 GROUP_CHAT_ID = int(os.getenv("GROUP_CHAT_ID", "0"))
 SHIFT_CLEANING = 0
+
+CLEANING_TASKS = [
+    "Boden",
+    "Küche",
+    "Klo",
+    "Müll",
+]

@@ -134,7 +134,7 @@ def test_get_by_cleaning(repository, session, test_data):
     ])
     session.flush()
 
-    result = repository.get_by_cleaning(cleaning1.id)
+    result = repository.get_by_cleaning_task(cleaning1.id)
 
     assert len(result) == 2
     assert all(p.cleaning_id == cleaning1.id for p in result)
@@ -144,7 +144,7 @@ def test_get_by_cleaning(repository, session, test_data):
 def test_get_by_cleaning_empty(repository, test_data):
     _, _, cleaning1, _ = test_data
 
-    result = repository.get_by_cleaning(cleaning1.id)
+    result = repository.get_by_cleaning_task(cleaning1.id)
 
     assert result == []
 

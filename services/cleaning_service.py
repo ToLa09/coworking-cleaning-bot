@@ -7,6 +7,7 @@ from database.connection import SessionLocal
 from database.models import CleaningStatus, Cleaning, Member
 from database.repositories.cleanings import CleaningRepository
 from database.repositories.participations import ParticipationRepository
+from services.cleaning_task_service import is_participating_in_task, get_task_participants, get_tasks_for_cleaning
 from services.date_service import get_current_week
 
 
@@ -72,60 +73,58 @@ def shift_open_cleaning_for_weeks(number_of_weeks: int):
         new_start = current_cleaning.start_date + timedelta(weeks=number_of_weeks)
         new_end = current_cleaning.end_date + timedelta(weeks=number_of_weeks)
 
-        repository.update_dates(current_cleaning, new_start, new_end)
+        repository.update_dates(current_cleaning.id, new_start, new_end)
         return
 
-def build_cleaning_message(
-    start_date: date,
-    end_date: date,
-    participant_names: list[str],
-) -> str:
-    if start_date > date.today():
-        title = "🧹 Nächste Reinigung"
-    else:
-        title = "🧹 Aktuelle Reinigung"
-
+def build_cleaning_overview(cleaning, member_id: int):
     text = (
-        f"{title}\n\n"
-        f"{start_date} – {end_date}\n\n"
-        "👥 Teilnehmer:\n"
+        "🧹 Reinigung\n\n"
+        f"{cleaning.start_date} – {cleaning.end_date}\n\n"
     )
 
-    if participant_names:
-        for name in participant_names:
-            text += f"• {name}\n"
-    else:
-        text += "Noch niemand.\n"
+    keyboard = []
 
-    return text
+    tasks = get_tasks_for_cleaning(cleaning.id)
 
-def build_cleaning_keyboard(cleaning_id: int, member_id: int):
-    with SessionLocal.begin() as session:
-        repository = ParticipationRepository(session)
+    for task in tasks:
+        participants = get_task_participants(task.id)
 
-        if repository.is_participating(cleaning_id, member_id):
-            keyboard = [
-                [
-                    InlineKeyboardButton(
-                        "✅ Reinigung abschließen",
-                        callback_data="complete_cleaning",
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "❌ Doch nicht mithelfen",
-                        callback_data="revoke_participation",
-                    )
-                ],
-            ]
+        text += f"**{task.name}**\n"
+
+        if participants:
+            names = ", ".join(
+                member.first_name or "Unbekannt"
+                for member in participants
+            )
+            text += f"👥 {names}\n"
         else:
-            keyboard = [
-                [
-                    InlineKeyboardButton(
-                        "🙋 Mithelfen",
-                        callback_data="take_cleaning",
-                    )
-                ]
-            ]
+            text += "👥 Noch niemand angemeldet\n"
 
-    return InlineKeyboardMarkup(keyboard)
+        if task.completed_at is not None:
+            text += "✅ Erledigt\n\n"
+            continue
+
+        text += "🟢 Offen\n\n"
+
+        if is_participating_in_task(task.id, member_id):
+            participation_button = InlineKeyboardButton(
+                "❌ Austragen",
+                callback_data=f"task:leave:{task.id}",
+            )
+        else:
+            participation_button = InlineKeyboardButton(
+                "🙋 Mithelfen",
+                callback_data=f"task:join:{task.id}",
+            )
+
+        complete_button = InlineKeyboardButton(
+            "✅ Erledigt",
+            callback_data=f"task:complete:{task.id}",
+        )
+
+        keyboard.append([
+            participation_button,
+            complete_button,
+        ])
+
+    return text, InlineKeyboardMarkup(keyboard)
