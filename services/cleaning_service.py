@@ -10,23 +10,26 @@ from database.repositories.participations import ParticipationRepository
 from services.date_service import get_current_week
 
 
-def complete_and_restart_cleaning(cleaning: Cleaning) -> int | None:
+def complete_and_restart_cleaning(cleaning_id: int) -> int | None:
     with SessionLocal.begin() as session:
         repository = CleaningRepository(session)
 
-        if cleaning is None:
+        cleaning = repository.get_by_id(cleaning_id)
+
+        if cleaning is None or cleaning.status != CleaningStatus.OPEN:
             return None
 
-        if cleaning.status != CleaningStatus.OPEN:
-            return None
+        start_date = cleaning.start_date
+        end_date = cleaning.end_date
 
-        repository.complete(cleaning)
+        if not repository.complete(cleaning_id):
+            return None
 
         interval = int(CLEANING_INTERVAL_WEEKS)
 
         new_cleaning = repository.create(
-            start_date=cleaning.start_date + timedelta(weeks=interval),
-            end_date=cleaning.end_date + timedelta(weeks=interval),
+            start_date=start_date + timedelta(weeks=interval),
+            end_date=end_date + timedelta(weeks=interval),
         )
 
         return new_cleaning.id
@@ -53,6 +56,11 @@ def get_all_cleanings():
         repository = CleaningRepository(session)
         return repository.get_all()
 
+def get_cleaning_by_id(cleaning_id: int):
+    with SessionLocal.begin() as session:
+        repository = CleaningRepository(session)
+        return repository.get_by_id(cleaning_id)
+
 def shift_open_cleaning_for_weeks(number_of_weeks: int):
     with SessionLocal.begin() as session:
         repository = CleaningRepository(session)
@@ -67,51 +75,57 @@ def shift_open_cleaning_for_weeks(number_of_weeks: int):
         repository.update_dates(current_cleaning, new_start, new_end)
         return
 
-def build_cleaning_message(cleaning: Cleaning, participants: list[Member]):
-    if cleaning.start_date > date.today():
+def build_cleaning_message(
+    start_date: date,
+    end_date: date,
+    participant_names: list[str],
+) -> str:
+    if start_date > date.today():
         title = "🧹 Nächste Reinigung"
     else:
         title = "🧹 Aktuelle Reinigung"
 
     text = (
         f"{title}\n\n"
-        f"{cleaning.start_date} – {cleaning.end_date}\n\n"
+        f"{start_date} – {end_date}\n\n"
         "👥 Teilnehmer:\n"
     )
 
-    if participants:
-        for member in participants:
-            text += f"• {member.first_name}\n"
+    if participant_names:
+        for name in participant_names:
+            text += f"• {name}\n"
     else:
         text += "Noch niemand.\n"
 
     return text
 
-def build_cleaning_keyboard(cleaning: Cleaning, member: Member):
+def build_cleaning_keyboard(cleaning_id: int, member_id: int):
     with SessionLocal.begin() as session:
         repository = ParticipationRepository(session)
 
-        keyboard = []
-
-        if repository.is_participating(cleaning.id, member.id):
-            keyboard.append([
-                InlineKeyboardButton(
-                    "✅ Reinigung abschließen",
-                    callback_data="complete_cleaning",
-                )
-            ])
-            keyboard.append([
-                InlineKeyboardButton(
-                    "❌ Doch nicht mithelfen",
-                    callback_data="revoke_participation",
-                )
-            ])
+        if repository.is_participating(cleaning_id, member_id):
+            keyboard = [
+                [
+                    InlineKeyboardButton(
+                        "✅ Reinigung abschließen",
+                        callback_data="complete_cleaning",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "❌ Doch nicht mithelfen",
+                        callback_data="revoke_participation",
+                    )
+                ],
+            ]
         else:
-            keyboard.append([
-                InlineKeyboardButton(
-                    "🙋 Mithelfen",
-                    callback_data="take_cleaning",
-                )
-            ])
+            keyboard = [
+                [
+                    InlineKeyboardButton(
+                        "🙋 Mithelfen",
+                        callback_data="take_cleaning",
+                    )
+                ]
+            ]
 
     return InlineKeyboardMarkup(keyboard)

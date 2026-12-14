@@ -49,18 +49,30 @@ class CleaningRepository:
 
         return cleaning
 
-    def complete(self, cleaning: Cleaning) -> None:
+    def complete(self, cleaning_id: int) -> bool:
+        cleaning = self.session.get(Cleaning, cleaning_id)
+
+        if cleaning is None:
+            return False
+
         cleaning.status = CleaningStatus.COMPLETED
         self.session.flush()
+        return True
 
     def update_dates(
-        self,
-        cleaning: Cleaning,
-        start_date: date,
-        end_date: date,
-    ) -> None:
+            self,
+            cleaning_id: int,
+            start_date: date,
+            end_date: date,
+    ) -> bool:
+        cleaning = self.session.get(Cleaning, cleaning_id)
+
+        if cleaning is None:
+            return False
+
         cleaning.start_date = start_date
         cleaning.end_date = end_date
+        return True
 
     def get_statistics(self):
         statement = (
@@ -72,8 +84,8 @@ class CleaningRepository:
                 Member.first_name,
                 Member.last_name,
             )
-            .outerjoin(Participation)
-            .outerjoin(Member)
+            .outerjoin(Participation, Participation.cleaning_id == Cleaning.id)
+            .outerjoin(Member, Participation.member_id == Member.id)
             .order_by(Cleaning.start_date.desc())
         )
 

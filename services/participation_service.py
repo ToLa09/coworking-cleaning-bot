@@ -3,22 +3,24 @@ from database.models import Participation
 from database.repositories.participations import ParticipationRepository
 
 
-def get_cleanings_for_member(member):
+def get_participations_for_member(member_id: int):
     with SessionLocal.begin() as session:
         repository = ParticipationRepository(session)
-        return repository.get_cleanings_by_member_id(member)
+        return repository.get_participations_by_member_id(member_id)
 
-def add_participation(member, cleaning):
+def add_participation(member_id: int, cleaning_id: int):
     with SessionLocal.begin() as session:
         repository = ParticipationRepository(session)
-        repository.add(cleaning.id, member.id)
+        repository.add(cleaning_id, member_id)
 
-def revoke_participation(member, cleaning):
-    with SessionLocal.begin() as session:
-        repository = ParticipationRepository(session)
-        repository.remove(member.id, cleaning.id)
 
-def is_participating_member(member, cleaning):
+def revoke_participation(member_id: int, cleaning_id: int):
     with SessionLocal.begin() as session:
         repository = ParticipationRepository(session)
-        return repository.is_participating(cleaning.id, member.id)
+        repository.remove(cleaning_id, member_id)
+
+
+def is_participating_member(member_id: int, cleaning_id: int):
+    with SessionLocal.begin() as session:
+        repository = ParticipationRepository(session)
+        return repository.is_participating(cleaning_id, member_id)

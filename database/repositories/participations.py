@@ -62,7 +62,7 @@ class ParticipationRepository:
 
         return list(self.session.scalars(statement).all())
 
-    def get_cleanings_by_member_id(self, member_id: int, ):
+    def get_participations_by_member_id(self, member_id: int, ):
         statement = (
             select(Participation)
             .join(Cleaning, Participation.cleaning_id == Cleaning.id)

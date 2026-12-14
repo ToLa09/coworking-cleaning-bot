@@ -38,14 +38,10 @@ class MemberRepository:
         self.session.add(member)
         return member
 
-    def get_all_for_cleaning(self, cleaning: Cleaning):
-        return list(
-            self.session.scalars(
-                select(Member)
-                .join(Participation, Participation.member_id == Member.id)
-                .join(Cleaning, Participation.cleaning_id == Cleaning.id)
-                .where(
-                    Cleaning.id == cleaning.id
-                )
-            ).all()
+    def get_all_for_cleaning_id(self, cleaning_id: int):
+        statement = (
+            select(Member)
+            .join(Participation)
+            .where(Participation.cleaning_id == cleaning_id)
         )
+        return list(self.session.scalars(statement).all())

@@ -9,11 +9,12 @@ from config import ADMIN_IDS, TELEGRAM_BOT_TOKEN, SHIFT_CLEANING
 from database import initialize_database
 from database.models import CleaningStatus
 from services.cleaning_service import shift_open_cleaning_for_weeks, get_or_create_current_cleaning, \
-    build_cleaning_message, build_cleaning_keyboard, get_all_cleanings, complete_and_restart_cleaning
-from services.member_service import get_or_create_member, get_all_members, get_all_members_for_cleaning
-from services.participation_service import get_cleanings_for_member, add_participation, is_participating_member, \
+    build_cleaning_message, build_cleaning_keyboard, get_all_cleanings, complete_and_restart_cleaning, \
+    get_cleaning_by_id
+from services.member_service import get_or_create_member, get_all_members, get_all_members_for_cleaning_id
+from services.participation_service import get_participations_for_member, add_participation, is_participating_member, \
     revoke_participation
-from services.reminder import cleaning_reminder
+from reminder import cleaning_reminder
 
 
 def is_admin(user_id: int) -> bool:
@@ -27,7 +28,7 @@ async def clean(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cleaning = get_or_create_current_cleaning()
 
     text = build_cleaning_message(cleaning)
-    reply = build_cleaning_keyboard(cleaning, member)
+    reply = build_cleaning_keyboard(cleaning.id, member.id)
 
     await update.message.reply_text(
         text,
@@ -101,7 +102,7 @@ async def statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
             else:
                 text += "   🟢 offen\n"
 
-        participating_members = get_all_members_for_cleaning(cleaning)
+        participating_members = get_all_members_for_cleaning_id(cleaning.id)
         if participating_members:
             text += "   Teilnehmer:"
             for member in participating_members:
@@ -114,14 +115,15 @@ async def statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def user_statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     member = get_or_create_member(user)
-    cleanings = get_cleanings_for_member(member)
-    if not cleanings:
+    participations = get_participations_for_member(member)
+    if not participations:
         message = "Du hast bisher bei noch keiner Reinigung geholfen"
     else:
-        message = f"Du hast bisher bei {len(cleanings)} Reinigungen mitgeholfen:\n"
-        for cleaning in cleanings:
+        message = f"Du hast bisher bei {len(participations)} Reinigungen mitgeholfen:\n"
+        for participation in participations:
+            cleaning = get_cleaning_by_id(participation.cleaning_id)
             message += (
-                f"🧹 {cleaning.end_date} – "
+                f"🧹 {cleaning.start_date} – "
                 f"{cleaning.end_date}\n"
             )
             message += f"   Status: {cleaning.status}\n"
@@ -191,9 +193,9 @@ async def any_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
         member = get_or_create_member(user)
         cleaning = get_or_create_current_cleaning()
         add_participation(cleaning, member)
-        current_participants = get_all_members_for_cleaning(cleaning)
+        current_participants = get_all_members_for_cleaning_id(cleaning)
         text = build_cleaning_message(cleaning, current_participants)
-        reply_markup = build_cleaning_keyboard(cleaning, member)
+        reply_markup = build_cleaning_keyboard(cleaning.id, member.id)
         await query.edit_message_text(text, reply_markup=reply_markup)
 
     elif query.data == "complete_cleaning":
@@ -212,12 +214,12 @@ async def any_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await context.bot.send_message(chat_id=str(member.telegram_id),
                                            text="Die Reinigung kann nicht abgeschlossen werden weil sie in der Zukunft liegt.")
             return
-        new_cleaning_id = complete_and_restart_cleaning(cleaning)
+        new_cleaning_id = complete_and_restart_cleaning(cleaning.id)
         if new_cleaning_id is None:
             await context.bot.send_message(chat_id=str(member.telegram_id),
                                            text="Die Reinigung konnte nicht abgeschlossen werden.")
             return
-        current_participants = get_all_members_for_cleaning(cleaning)
+        current_participants = get_all_members_for_cleaning_id(cleaning)
         text = (
             "✅ Reinigung abgeschlossen!\n\n"
             "Teilnehmer:\n"
@@ -233,9 +235,9 @@ async def any_button_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
         revoke_participation(cleaning, member)
 
-        current_participants = get_all_members_for_cleaning(cleaning)
+        current_participants = get_all_members_for_cleaning_id(cleaning)
         text = build_cleaning_message(cleaning, current_participants)
-        reply_markup = build_cleaning_keyboard(cleaning, member)
+        reply_markup = build_cleaning_keyboard(cleaning.id, member.id)
         await query.edit_message_text(text,reply_markup=reply_markup)
 
 

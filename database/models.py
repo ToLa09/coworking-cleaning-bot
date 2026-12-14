@@ -1,4 +1,5 @@
 from datetime import datetime, date
+from sqlalchemy import Enum as SQLAlchemyEnum
 from enum import Enum
 
 from sqlalchemy import (
@@ -14,6 +15,13 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 class Base(DeclarativeBase):
     pass
+
+class CleaningStatus(Enum):
+    """Enum for cleaning process statuses"""
+    OPEN = "pending"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
 
 
 class Member(Base):
@@ -37,10 +45,20 @@ class Cleaning(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     start_date: Mapped[date]
     end_date: Mapped[date]
-    status: Mapped[CleaningStatus] = mapped_column(String, default="OPEN")
+
+    status: Mapped[CleaningStatus] = mapped_column(
+        SQLAlchemyEnum(
+            CleaningStatus,
+            native_enum=False,
+            values_callable=lambda enum: [e.value for e in enum],
+        ),
+        default=CleaningStatus.OPEN,
+        nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
-        default=datetime.now
+        default=datetime.now,
     )
 
 
@@ -63,12 +81,5 @@ class Participation(Base):
         default=datetime.now
     )
 
-class CleaningStatus(Enum):
-    """Enum for cleaning process statuses"""
-    OPEN = "pending"
-    IN_PROGRESS = "in_progress"
-    COMPLETED = "completed"
-    CANCELLED = "cancelled"
-
     def __str__(self):
-        return self.value
+        return f"Participation(cleaning_id={self.cleaning_id}, member_id={self.member_id})"

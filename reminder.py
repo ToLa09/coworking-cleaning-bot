@@ -3,18 +3,19 @@ from datetime import date
 from telegram.ext import ContextTypes
 
 from config import GROUP_CHAT_ID
-from database import get_open_cleaning, get_participants
+from services.cleaning_service import get_or_create_current_cleaning
+from services.member_service import get_all_members_for_cleaning_id
 
 
 async def cleaning_reminder(context: ContextTypes.DEFAULT_TYPE):
-    cleaning = get_open_cleaning()
+    cleaning = get_or_create_current_cleaning()
     if not cleaning:
         return
     today = date.today()
-    start_date = date.fromisoformat(cleaning["start_date"])
-    end_date = date.fromisoformat(cleaning["end_date"])
+    start_date = date.fromisoformat(cleaning.start_date)
+    end_date = date.fromisoformat(cleaning.end_date)
     days_until_end = (end_date - today).days
-    participants = get_participants(cleaning["id"])
+    participants = get_all_members_for_cleaning_id(cleaning)
     private_message = ""
 
     if today == start_date:
@@ -30,7 +31,7 @@ async def cleaning_reminder(context: ContextTypes.DEFAULT_TYPE):
                 "Aktuell nimmt teil:\n"
             )
             for member in participants:
-                group_message += f"• {member['first_name']}\n"
+                group_message += f"• {member.first_name}\n"
 
             private_message = (
                 "Kurze Erinnerung: Diese Woche ist Reinigungswoche im Coworking-Space und du hast dich dazu angemeldet.\n"
@@ -75,11 +76,11 @@ async def cleaning_reminder(context: ContextTypes.DEFAULT_TYPE):
     for member in participants:
         try:
             await context.bot.send_message(
-                chat_id=member["telegram_id"],
+                chat_id=member.telegram_id,
                 text=private_message,
             )
         except Exception as error:
             print(
                 f"Reminder konnte nicht an "
-                f"{member['telegram_id']} gesendet werden: {error}"
+                f"{member.telegram_id} gesendet werden: {error}"
             )

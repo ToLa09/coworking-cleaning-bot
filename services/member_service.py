@@ -12,7 +12,7 @@ def get_or_create_member(user: User) -> Member | None:
         member = repository.get_by_telegram_id(user.id)
 
         if member is None:
-            repository.add(
+            member = repository.add(
                 telegram_id=user.id,
                 first_name=user.first_name,
                 last_name=user.last_name,
@@ -27,8 +27,7 @@ def get_all_members() -> list[Member]:
         members = repository.get_all()
         return members
 
-def get_all_members_for_cleaning(cleaning: Cleaning) -> list[Member]:
+def get_all_members_for_cleaning_id(cleaning_id: int) -> list[Member]:
     with SessionLocal.begin() as session:
         repository = MemberRepository(session)
-        members = repository.get_all_for_cleaning(cleaning)
-        return members
+        return repository.get_all_for_cleaning_id(cleaning_id)
