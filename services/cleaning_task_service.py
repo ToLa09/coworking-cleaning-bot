@@ -60,16 +60,14 @@ def complete_task(task_id: int) -> tuple[bool, bool]:
             return False, False
 
         cleaning_id = task.cleaning_id
+        cleaning = cleaning_repository.get_by_id(cleaning_id)
+        if cleaning is None or cleaning.status != CleaningStatus.OPEN:
+            return False, False
 
         task_repository.complete(task_id)
 
         if not task_repository.are_all_completed(cleaning_id):
             return True, False
-
-        cleaning = cleaning_repository.get_by_id(cleaning_id)
-
-        if cleaning is None or cleaning.status != CleaningStatus.OPEN:
-            return False, False
 
         start_date = cleaning.start_date
         end_date = cleaning.end_date

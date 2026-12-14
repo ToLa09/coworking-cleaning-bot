@@ -4,7 +4,7 @@ from telegram.ext import ContextTypes
 
 from config import GROUP_CHAT_ID
 from services.cleaning_service import get_or_create_current_cleaning
-from services.member_service import get_all_members_for_cleaning_id
+from services.member_service import get_all_members_for_cleaning_task_id
 
 
 async def cleaning_reminder(context: ContextTypes.DEFAULT_TYPE):
@@ -15,7 +15,7 @@ async def cleaning_reminder(context: ContextTypes.DEFAULT_TYPE):
     start_date = date.fromisoformat(cleaning.start_date)
     end_date = date.fromisoformat(cleaning.end_date)
     days_until_end = (end_date - today).days
-    participants = get_all_members_for_cleaning_id(cleaning)
+    participants = get_all_members_for_cleaning_task_id(cleaning)
     private_message = ""
 
     if today == start_date:

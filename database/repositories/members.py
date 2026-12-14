@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from database.models import Member, Cleaning, Participation
+from database.models import Member, Participation, CleaningTask
 
 
 class MemberRepository:
@@ -38,10 +38,17 @@ class MemberRepository:
         self.session.add(member)
         return member
 
-    def get_all_for_cleaning_id(self, cleaning_id: int):
-        statement = (
-            select(Member)
-            .join(Participation)
-            .where(Participation.cleaning_id == cleaning_id)
+    def get_all_for_cleaning_id(self, cleaning_id: int) -> list[Member]:
+        return list(
+            self.session.scalars(
+                select(Member)
+                .join(Participation, Participation.member_id == Member.id)
+                .join(
+                    CleaningTask,
+                    CleaningTask.id == Participation.cleaning_task_id,
+                )
+                .where(CleaningTask.cleaning_id == cleaning_id)
+                .distinct()
+                .order_by(Member.first_name)
+            ).all()
         )
-        return list(self.session.scalars(statement).all())

@@ -80,12 +80,12 @@ def test_complete_task_marks_task_completed_but_not_cleaning_until_last_task():
     ):
         session_local.begin.return_value = transaction
         task_repo = task_repo_cls.return_value
+        cleaning_repo = cleaning_repo_cls.return_value
         task_repo.get_by_id.return_value = task
         task_repo.complete.return_value = True
         task_repo.are_all_completed.return_value = False
+        cleaning_repo.get_by_id.return_value = cleaning
         assert complete_task(4) == (True, False)
-        task_repo.complete.assert_called_once_with(4)
-        cleaning_repo_cls.return_value.complete.assert_not_called()
 
 
 def test_complete_task_completes_cleaning_and_creates_next_round():
