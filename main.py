@@ -8,15 +8,21 @@ from telegram.ext import Application, CommandHandler, ContextTypes, CallbackQuer
 from config import ADMIN_IDS, TELEGRAM_BOT_TOKEN, SHIFT_CLEANING
 from database import initialize_database
 from database.models import CleaningStatus
-from services.cleaning_service import shift_open_cleaning_for_weeks, get_or_create_current_cleaning, \
-    build_cleaning_message, build_cleaning_keyboard, get_all_cleanings, complete_and_restart_cleaning, \
-    get_cleaning_by_id, build_cleaning_overview
-from services.cleaning_task_service import ensure_tasks_for_cleaning, complete_task, revoke_task_participation, \
-    add_task_participation, get_tasks_for_cleaning
-from services.member_service import get_or_create_member, get_all_members, get_all_members_for_cleaning_id
-from services.participation_service import get_participations_for_member, add_participation, is_participating_member, \
-    revoke_participation
 from reminder import cleaning_reminder
+from services.cleaning_service import shift_open_cleaning_for_weeks, get_or_create_current_cleaning, \
+    build_cleaning_overview
+from services.cleaning_task_service import (
+    ensure_tasks_for_cleaning,
+    get_tasks_for_cleaning,
+    add_task_participation,
+    revoke_task_participation,
+    complete_task,
+)
+from services.member_service import get_or_create_member, get_all_members
+from services.statistics_service import (
+    get_cleaning_statistics,
+    get_member_task_statistics,
+)
 
 
 def is_admin(user_id: int) -> bool:
@@ -87,7 +93,8 @@ async def members(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    cleanings = get_all_cleanings()
+    cleanings = get_cleaning_statistics()
+
     if not cleanings:
         await update.message.reply_text(
             "Noch keine Reinigungen vorhanden."
@@ -95,46 +102,69 @@ async def statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     text = "📊 Reinigungsstatistik\n\n"
-    current_cleaning_id = None
 
     for cleaning in cleanings:
-        if cleaning.id != current_cleaning_id:
-            current_cleaning_id = cleaning.id
-            text += (
-                f"🧹 {cleaning['start_date']} – "
-                f"{cleaning['end_date']}\n"
-            )
-            if cleaning.status == CleaningStatus.COMPLETED:
-                text += "   ✅ abgeschlossen\n"
-            else:
-                text += "   🟢 offen\n"
+        text += (
+            f"🧹 {cleaning.start_date} – {cleaning.end_date}\n"
+        )
 
-        participating_members = get_all_members_for_cleaning_id(cleaning.id)
-        if participating_members:
-            text += "   Teilnehmer:"
-            for member in participating_members:
-                text += f" {member.first_name}"
+        if cleaning.status == CleaningStatus.COMPLETED:
+            text += "   ✅ Reinigung abgeschlossen\n"
+        else:
+            text += "   🟢 Reinigung offen\n"
+
+        for task in cleaning.tasks:
+            if task.completed_at is not None:
+                text += f"\n   ✅ {task.name}\n"
+            else:
+                text += f"\n   🟢 {task.name}\n"
+
+            if task.participants:
+                text += "      Teilnehmer: "
+                text += ", ".join(task.participants) + "\n"
+            else:
+                text += "      Noch niemand angemeldet\n"
+
         text += "\n"
 
     await update.message.reply_text(text)
 
 
+
 async def user_statistics(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     member = get_or_create_member(user)
-    participations = get_participations_for_member(member)
+
+    participations = get_member_task_statistics(member.id)
+
     if not participations:
-        message = "Du hast bisher bei noch keiner Reinigung geholfen"
+        text = "Du hast bisher bei keiner Aufgabe mitgeholfen."
     else:
-        message = f"Du hast bisher bei {len(participations)} Reinigungen mitgeholfen:\n"
+        text = "📊 Deine Aufgabenstatistik\n\n"
+
         for participation in participations:
-            cleaning = get_cleaning_by_id(participation.cleaning_id)
-            message += (
-                f"🧹 {cleaning.start_date} – "
-                f"{cleaning.end_date}\n"
+            text += (
+                f"🧹 {participation.start_date} – "
+                f"{participation.end_date}\n"
             )
-            message += f"   Status: {cleaning.status}\n"
-    await context.bot.send_message(chat_id=str(member.telegram_id), text=message)
+
+            text += f"   Aufgabe: {participation.task_name}\n"
+
+            if participation.completed_at is not None:
+                text += "   Status: ✅ Erledigt\n"
+            else:
+                text += "   Status: 🟢 Offen\n"
+
+            if participation.cleaning_status == CleaningStatus.COMPLETED:
+                text += "   Reinigung: Abgeschlossen\n"
+
+            text += "\n"
+
+    await context.bot.send_message(
+        chat_id=member.telegram_id,
+        text=text,
+    )
+
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):

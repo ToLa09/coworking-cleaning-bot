@@ -1,12 +1,11 @@
+from datetime import timedelta
 
-from datetime import datetime
-
-from config import CLEANING_TASKS
+from config import CLEANING_INTERVAL_WEEKS, CLEANING_TASKS
 from database.connection import SessionLocal
-from database.models import CleaningTask
-from database.repositories.cleaning_task_repository import CleaningTaskRepository
-from database.repositories.participation_repository import ParticipationRepository
-from services.cleaning_service import complete_and_restart_cleaning
+from database.models import CleaningStatus
+from database.repositories.cleaning_tasks import CleaningTaskRepository
+from database.repositories.cleanings import CleaningRepository
+from database.repositories.participations import ParticipationRepository
 
 
 def ensure_tasks_for_cleaning(cleaning_id: int) -> None:
@@ -20,14 +19,14 @@ def ensure_tasks_for_cleaning(cleaning_id: int) -> None:
                 repository.create(cleaning_id, name)
 
 
-def get_tasks_for_cleaning(cleaning_id: int) -> list[CleaningTask]:
-    with SessionLocal.begin() as session:
+def get_tasks_for_cleaning(cleaning_id: int):
+    with SessionLocal() as session:
         repository = CleaningTaskRepository(session)
         return repository.get_all_for_cleaning(cleaning_id)
 
 
 def get_task_participants(task_id: int):
-    with SessionLocal.begin() as session:
+    with SessionLocal() as session:
         repository = ParticipationRepository(session)
         return repository.get_members_by_cleaning_task(task_id)
 
@@ -52,19 +51,37 @@ def is_participating_in_task(task_id: int, member_id: int) -> bool:
 
 def complete_task(task_id: int) -> tuple[bool, bool]:
     with SessionLocal.begin() as session:
-        repository = CleaningTaskRepository(session)
-        task = repository.get_by_id(task_id)
+        task_repository = CleaningTaskRepository(session)
+        cleaning_repository = CleaningRepository(session)
+
+        task = task_repository.get_by_id(task_id)
 
         if task is None or task.completed_at is not None:
             return False, False
 
         cleaning_id = task.cleaning_id
-        repository.complete(task_id)
 
-        all_completed = repository.are_all_completed(cleaning_id)
+        task_repository.complete(task_id)
 
-    if all_completed:
-        new_cleaning_id = complete_and_restart_cleaning(cleaning_id)
-        return True, new_cleaning_id is not None
+        if not task_repository.are_all_completed(cleaning_id):
+            return True, False
 
-    return True, False
+        cleaning = cleaning_repository.get_by_id(cleaning_id)
+
+        if cleaning is None or cleaning.status != CleaningStatus.OPEN:
+            return False, False
+
+        start_date = cleaning.start_date
+        end_date = cleaning.end_date
+
+        if not cleaning_repository.complete(cleaning_id):
+            return False, False
+
+        interval = int(CLEANING_INTERVAL_WEEKS)
+
+        cleaning_repository.create(
+            start_date=start_date + timedelta(weeks=interval),
+            end_date=end_date + timedelta(weeks=interval),
+        )
+
+        return True, True

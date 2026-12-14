@@ -1,12 +1,10 @@
 from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from database.models import Participation, Member, Cleaning, CleaningTask
+from database.models import Member, Participation
 
 
 class ParticipationRepository:
-
     def __init__(self, session: Session):
         self.session = session
 
@@ -29,7 +27,7 @@ class ParticipationRepository:
             )
         )
 
-        if participation:
+        if participation is not None:
             self.session.delete(participation)
             self.session.flush()
 
@@ -42,7 +40,10 @@ class ParticipationRepository:
         )
         return participation is not None
 
-    def get_members_by_cleaning_task(self, task_id: int) -> list[Member]:
+    def get_members_by_cleaning_task(
+        self,
+        task_id: int,
+    ) -> list[Member]:
         return list(
             self.session.scalars(
                 select(Member)
@@ -52,31 +53,13 @@ class ParticipationRepository:
             ).all()
         )
 
-    def get_members_by_cleaning(self, cleaning_id: int) -> list[Member]:
-        statement = (
-            select(Member)
-            .join(Participation)
-            .where(Participation.cleaning_id == cleaning_id)
-            .order_by(Participation.created_at)
-        )
-
-        return list(self.session.scalars(statement).all())
-
-    def get_participations_by_member_id(self, member_id: int, ):
-        statement = (
-            select(Participation)
-            .join(CleaningTask, Participation.cleaning_task_id == CleaningTask.id)
-            .where(Participation.member_id == member_id)
-            .order_by(Participation.created_at.desc())
-        )
-        return list(self.session.scalars(statement).all())
-
-    def get_by_cleaning_task(self, cleaning_task_id: int) -> list[Participation]:
+    def get_participations_by_member_id(
+        self,
+        member_id: int,
+    ) -> list[Participation]:
         return list(
             self.session.scalars(
                 select(Participation)
-                .where(Participation.cleaning_task_id == cleaning_task_id)
-                .order_by(Participation.created_at)
+                .where(Participation.member_id == member_id)
             ).all()
         )
-

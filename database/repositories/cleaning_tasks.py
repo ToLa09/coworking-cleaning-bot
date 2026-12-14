@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -14,7 +13,10 @@ class CleaningTaskRepository:
     def get_by_id(self, task_id: int) -> CleaningTask | None:
         return self.session.get(CleaningTask, task_id)
 
-    def get_all_for_cleaning(self, cleaning_id: int) -> list[CleaningTask]:
+    def get_all_for_cleaning(
+        self,
+        cleaning_id: int,
+    ) -> list[CleaningTask]:
         return list(
             self.session.scalars(
                 select(CleaningTask)
@@ -43,12 +45,12 @@ class CleaningTaskRepository:
         return True
 
     def are_all_completed(self, cleaning_id: int) -> bool:
-        statement = select(func.count(CleaningTask.id)).where(
-            CleaningTask.cleaning_id == cleaning_id,
-            CleaningTask.completed_at.is_(None),
+        incomplete_count = self.session.scalar(
+            select(func.count(CleaningTask.id)).where(
+                CleaningTask.cleaning_id == cleaning_id,
+                CleaningTask.completed_at.is_(None),
+            )
         )
-
-        incomplete_count = self.session.scalar(statement)
 
         total_count = self.session.scalar(
             select(func.count(CleaningTask.id)).where(

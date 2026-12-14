@@ -56,7 +56,6 @@ class Cleaning(Base):
     )
 
 
-
 class CleaningTask(Base):
     __tablename__ = "cleaning_tasks"
     __table_args__ = (
