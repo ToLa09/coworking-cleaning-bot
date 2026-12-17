@@ -1,12 +1,11 @@
-from datetime import timedelta, date
+from datetime import timedelta
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from config import CLEANING_INTERVAL_WEEKS
 from database.connection import SessionLocal
-from database.models import CleaningStatus, Cleaning, Member
+from database.models import CleaningStatus
 from database.repositories.cleanings import CleaningRepository
-from database.repositories.participations import ParticipationRepository
 from services.cleaning_task_service import is_participating_in_task, get_task_participants, get_tasks_for_cleaning
 from services.date_service import get_current_week
 
@@ -108,17 +107,17 @@ def build_cleaning_overview(cleaning, member_id: int):
 
         if is_participating_in_task(task.id, member_id):
             participation_button = InlineKeyboardButton(
-                "❌ Austragen",
+                "❌ {task.name}: Austragen",
                 callback_data=f"task:leave:{task.id}",
             )
         else:
             participation_button = InlineKeyboardButton(
-                "🙋 Mithelfen",
+                "🙋 {task.name}: Mithelfen",
                 callback_data=f"task:join:{task.id}",
             )
 
         complete_button = InlineKeyboardButton(
-            "✅ Erledigt",
+            "✅ {task.name}: Erledigt",
             callback_data=f"task:complete:{task.id}",
         )
 
