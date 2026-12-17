@@ -58,7 +58,7 @@ async def shift_cleaning_question(update: Update, context: ContextTypes.DEFAULT_
 
 
 async def shift_cleaning_execute(update, context):
-    number_of_weeks = update.message.text
+    number_of_weeks = int(update.message.text)
     shift_open_cleaning_for_weeks(number_of_weeks)
     await update.message.reply_text(
         f"✅ Reinigung um {number_of_weeks} Wochen verschoben."
