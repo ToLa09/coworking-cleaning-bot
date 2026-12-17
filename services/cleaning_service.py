@@ -107,17 +107,17 @@ def build_cleaning_overview(cleaning, member_id: int):
 
         if is_participating_in_task(task.id, member_id):
             participation_button = InlineKeyboardButton(
-                "❌ {task.name}: Austragen",
+                f"❌ {task.name}: Austragen",
                 callback_data=f"task:leave:{task.id}",
             )
         else:
             participation_button = InlineKeyboardButton(
-                "🙋 {task.name}: Mithelfen",
+                f"🙋 {task.name}: Mithelfen",
                 callback_data=f"task:join:{task.id}",
             )
 
         complete_button = InlineKeyboardButton(
-            "✅ {task.name}: Erledigt",
+            f"✅ {task.name}: Erledigt",
             callback_data=f"task:complete:{task.id}",
         )
 
