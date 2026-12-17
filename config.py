@@ -1,4 +1,5 @@
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -18,8 +19,10 @@ GROUP_CHAT_ID = int(os.getenv("GROUP_CHAT_ID", "0"))
 SHIFT_CLEANING = 0
 
 CLEANING_TASKS = [
-    "Boden",
-    "Küche",
-    "Klo",
-    "Müll",
+    task.strip()
+    for task in os.getenv(
+        "CLEANING_TASKS",
+        "Boden,Küche,Klo,Müll"
+    ).split(",")
+    if task.strip()
 ]
